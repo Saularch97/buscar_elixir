@@ -1,29 +1,29 @@
-# 1. Montamos um grafo de exemplo
-graph = %{
-  :A => [{:B, 1}, {:C, 4}],
-  :B => [{:A, 1}, {:D, 2}, {:E, 5}],
-  :C => [{:A, 4}, {:D, 1}, {:F, 3}],
-  :D => [{:B, 2}, {:C, 1}, {:E, 1}, {:F, 2}],
-  :E => [{:B, 5}, {:D, 1}, {:G, 2}],
-  :F => [{:C, 3}, {:D, 2}, {:G, 4}],
-  :G => [{:E, 2}, {:F, 4}]
-}
+# Captura o argumento passado no terminal (ex: mix run benchmark.exs mapas/labirinto.txt)
+caminho_arquivo =
+  case System.argv() do
+    [arquivo | _rest] -> arquivo
+    [] ->
+      IO.puts("Erro: Você precisa informar o caminho do labirinto.")
+      IO.puts("Uso: mix run benchmark.exs mapas/labirinto.txt")
+      System.halt(1)
+  end
 
-# 2. Definimos início, fim e uma heurística simples para o A*
-start_node = :A
-end_node = :G
-heuristica = fn _node, _target -> 0 end # Heurística zerada (atua como Dijkstra para teste)
+IO.puts("Carregando mapa: #{caminho_arquivo}...")
 
-IO.puts "Iniciando o Benchmark da Iniciação Científica..."
+# 1. O Leitor de Arquivos gera a Tupla O(1) e os parâmetros
+{grid, start_id, target_id, rows, cols} = MazeLoader.load(caminho_arquivo)
 
-# 3. Executamos o comparativo de performance
+IO.puts("Mapa carregado! Dimensões: #{rows}x#{cols}")
+IO.puts("Iniciando o Benchmark da Iniciação Científica...\n")
+
+# 2. Benchee dispara a corrida com os motores atualizados
 Benchee.run(
   %{
-    "DFS"      => fn -> GraphSearch.dfs(graph, start_node, end_node) end,
-    "BFS"      => fn -> GraphSearch.bfs(graph, start_node, end_node) end,
-    "Dijkstra" => fn -> GraphSearch.dijkstra(graph, start_node, end_node) end,
-    "A*"       => fn -> GraphSearch.a_star(graph, start_node, end_node, heuristica) end
+    "1. DFS"      => fn -> GridSearch.dfs(grid, start_id, target_id, rows, cols) end,
+    "2. BFS"      => fn -> GridSearch.bfs(grid, start_id, target_id, rows, cols) end,
+    "3. Dijkstra" => fn -> GridSearch.dijkstra(grid, start_id, target_id, rows, cols) end,
+    "4. A*"       => fn -> GridSearch.a_star(grid, start_id, target_id, rows, cols) end
   },
-  time: 3, # Tempo (em segundos) que ele vai ficar rodando cada algoritmo para tirar a média
-  memory_time: 1 # Tempo para medir o consumo de memória
+  time: 3,        # 3 segundos rodando o algoritmo repetidamente para tirar a média
+  memory_time: 1  # 1 segundo dedicado a monitorar o Garbage Collector
 )

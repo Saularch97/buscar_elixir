@@ -1,4 +1,4 @@
-# Fila de Prioridade O(log N) usando Árvores Balanceadas (gb_trees) do Erlang
+# A Fila de Prioridade O(log N) original do seu colega (Mantida intacta!)
 defmodule PriorityQueue do
   def new(), do: :gb_trees.empty()
 
@@ -22,68 +22,105 @@ defmodule PriorityQueue do
   end
 end
 
-defmodule GraphSearch do
+defmodule GridSearch do
+  # Direções cardeais: Cima, Baixo, Esquerda, Direita
+  @directions [{-1, 0}, {1, 0}, {0, -1}, {0, 1}]
+
   # ==========================================
   # 1. DEPTH-FIRST SEARCH (DFS)
   # ==========================================
-  def dfs(graph, start, target) do
-    dfs_explore(graph, start, target, MapSet.new(), [])
+  def dfs(grid, start_id, target_id, rows, cols) do
+    # Usamos uma lista como Pilha (LIFO)
+    do_dfs(grid, [start_id], MapSet.new(), target_id, rows, cols)
   end
 
-  defp dfs_explore(_graph, current, target, _visited, path) when current == target do
-    Enum.reverse([current | path]) # Caminho encontrado!
-  end
+  defp do_dfs(_grid, [], _visited, _target_id, _rows, _cols), do: false
 
-  defp dfs_explore(graph, current, target, visited, path) do
-    if MapSet.member?(visited, current) do
-      nil
+  defp do_dfs(grid, [current_id | rest_stack], visited, target_id, rows, cols) do
+    if current_id == target_id do
+      true
     else
-      visited = MapSet.put(visited, current)
+      if MapSet.member?(visited, current_id) do
+        do_dfs(grid, rest_stack, visited, target_id, rows, cols)
+      else
+        v_new = MapSet.put(visited, current_id)
 
-      # Retorna vizinhos e itera usando reduce_while para parar assim que encontrar o alvo
-      neighbors = Map.get(graph, current, []) |> Enum.map(fn {n, _weight} -> n end)
+        # Desempacotamento 1D -> 2D
+        x = rem(current_id, cols)
+        y = div(current_id, cols)
 
-      Enum.reduce_while(neighbors, nil, fn neighbor, _acc ->
-        case dfs_explore(graph, neighbor, target, visited, [current | path]) do
-          nil -> {:cont, nil}
-          res -> {:halt, res}
-        end
-      end)
+        new_stack = Enum.reduce(@directions, rest_stack, fn {dx, dy}, acc_stack ->
+          nx = x + dx
+          ny = y + dy
+
+          # Checagem de Limites da Matriz (Obstáculo do C/Python)
+          if nx >= 0 and nx < cols and ny >= 0 and ny < rows do
+            n_id = ny * cols + nx
+            if not MapSet.member?(v_new, n_id) do
+              # Leitura O(1) da matriz (usando Tupla de Tuplas)
+              val = elem(elem(grid, ny), nx)
+
+              if val == "1" or val == "S" do
+                [n_id | acc_stack] # Push na Pilha
+              else
+                acc_stack
+              end
+            else
+              acc_stack
+            end
+          else
+            acc_stack
+          end
+        end)
+
+        do_dfs(grid, new_stack, v_new, target_id, rows, cols)
+      end
     end
   end
 
   # ==========================================
   # 2. BREADTH-FIRST SEARCH (BFS)
   # ==========================================
-  def bfs(graph, start, target) do
-    # Iniciamos a fila com o caminho contendo apenas o nó inicial
-    q = :queue.in([start], :queue.new())
-    do_bfs(graph, q, MapSet.new([start]), target)
+  def bfs(grid, start_id, target_id, rows, cols) do
+    # Usamos a biblioteca :queue nativa (FIFO O(1))
+    q = :queue.in(start_id, :queue.new())
+    do_bfs(grid, q, MapSet.new([start_id]), target_id, rows, cols)
   end
 
-  defp do_bfs(graph, queue, visited, target) do
+  defp do_bfs(grid, queue, visited, target_id, rows, cols) do
     case :queue.out(queue) do
-      {:empty, _} -> nil # Fila vazia, caminho não encontrado
-
-      {{:value, path}, queue_rest} ->
-        current = hd(path)
-
-        if current == target do
-          Enum.reverse(path)
+      {:empty, _} -> false
+      {{:value, current_id}, q_rest} ->
+        if current_id == target_id do
+          true
         else
-          neighbors = Map.get(graph, current, []) |> Enum.map(fn {n, _} -> n end)
+          x = rem(current_id, cols)
+          y = div(current_id, cols)
 
-          # Acumula novos vizinhos na fila e marca como visitados
-          {new_queue, new_visited} =
-            Enum.reduce(neighbors, {queue_rest, visited}, fn neighbor, {q, v} ->
-              if MapSet.member?(v, neighbor) do
-                {q, v}
+          {new_q, new_v} = Enum.reduce(@directions, {q_rest, visited}, fn {dx, dy}, {acc_q, acc_v} ->
+            nx = x + dx
+            ny = y + dy
+
+            if nx >= 0 and nx < cols and ny >= 0 and ny < rows do
+              n_id = ny * cols + nx
+              if not MapSet.member?(acc_v, n_id) do
+                val = elem(elem(grid, ny), nx)
+
+                if val == "1" or val == "S" do
+                  # Enfileira e já marca como visitado para evitar loops
+                  {:queue.in(n_id, acc_q), MapSet.put(acc_v, n_id)}
+                else
+                  {acc_q, acc_v}
+                end
               else
-                {:queue.in([neighbor | path], q), MapSet.put(v, neighbor)}
+                {acc_q, acc_v}
               end
-            end)
+            else
+              {acc_q, acc_v}
+            end
+          end)
 
-          do_bfs(graph, new_queue, new_visited, target)
+          do_bfs(grid, new_q, new_v, target_id, rows, cols)
         end
     end
   end
@@ -91,81 +128,119 @@ defmodule GraphSearch do
   # ==========================================
   # 3. DIJKSTRA
   # ==========================================
-  def dijkstra(graph, start, target) do
-    # Armazena {CustoAtual, Caminho} na fila de prioridade (A chave de prioridade é o custo)
-    pq = PriorityQueue.push(PriorityQueue.new(), 0, {start, [start]})
-    do_dijkstra(graph, pq, MapSet.new(), target)
+  def dijkstra(grid, start_id, target_id, rows, cols) do
+    # Insere apenas o Custo e o ID no Min-Heap (Sem caminho!)
+    pq = PriorityQueue.push(PriorityQueue.new(), 0, start_id)
+    do_dijkstra(grid, pq, MapSet.new(), target_id, rows, cols)
   end
 
-  defp do_dijkstra(graph, pq, visited, target) do
+  defp do_dijkstra(grid, pq, visited, target_id, rows, cols) do
     case PriorityQueue.pop(pq) do
-      :empty -> nil
-
-      {{cost, {current, path}}, pq_rest} ->
-        if current == target do
-          {cost, Enum.reverse(path)} # Retorna o Custo Total e o Caminho
+      :empty -> false
+      {{cost, current_id}, pq_rest} ->
+        if current_id == target_id do
+          true
         else
-          if MapSet.member?(visited, current) do
-            do_dijkstra(graph, pq_rest, visited, target)
+          # Lazy Dijkstra (Ignora visitados previamente)
+          if MapSet.member?(visited, current_id) do
+            do_dijkstra(grid, pq_rest, visited, target_id, rows, cols)
           else
-            visited_new = MapSet.put(visited, current)
-            neighbors = Map.get(graph, current, [])
+            v_new = MapSet.put(visited, current_id)
+            x = rem(current_id, cols)
+            y = div(current_id, cols)
 
-            pq_new = Enum.reduce(neighbors, pq_rest, fn {neighbor, weight}, pq_acc ->
-              if MapSet.member?(visited_new, neighbor) do
-                pq_acc
+            pq_new = Enum.reduce(@directions, pq_rest, fn {dx, dy}, acc_pq ->
+              nx = x + dx
+              ny = y + dy
+
+              if nx >= 0 and nx < cols and ny >= 0 and ny < rows do
+                n_id = ny * cols + nx
+                if not MapSet.member?(v_new, n_id) do
+                  val = elem(elem(grid, ny), nx)
+
+                  if val == "1" or val == "S" do
+                    novo_custo = cost + 1
+                    PriorityQueue.push(acc_pq, novo_custo, n_id)
+                  else
+                    acc_pq
+                  end
+                else
+                  acc_pq
+                end
               else
-                PriorityQueue.push(pq_acc, cost + weight, {neighbor, [neighbor | path]})
+                acc_pq
               end
             end)
 
-            do_dijkstra(graph, pq_new, visited_new, target)
+            do_dijkstra(grid, pq_new, v_new, target_id, rows, cols)
           end
         end
     end
   end
 
   # ==========================================
-  # 4. A* (A-Star)
+  # 4. A* (A-Star) - Com Distância de Manhattan Nativa
   # ==========================================
-  # Requer uma função heurística: heuristic_fn.(node, target) -> estimativa de custo
-  def a_star(graph, start, target, heuristic_fn) do
-    # O PQ agora ordena pelo "f_score", mas também precisamos guardar o custo real passado.
-    # Estrutura: prioridade = f_score, item = {custo_real, {atual, caminho}}
-    h_start = heuristic_fn.(start, target)
-    pq = PriorityQueue.push(PriorityQueue.new(), h_start, {0, {start, [start]}})
-
-    do_a_star(graph, pq, MapSet.new(), target, heuristic_fn)
+  def a_star(grid, start_id, target_id, rows, cols) do
+    h_start = manhattan(start_id, target_id, cols)
+    # Estrutura: prioridade_f, {custo_g, current_id}
+    pq = PriorityQueue.push(PriorityQueue.new(), h_start, {0, start_id})
+    do_a_star(grid, pq, MapSet.new(), target_id, rows, cols)
   end
 
-  defp do_a_star(graph, pq, visited, target, h_fn) do
+  defp do_a_star(grid, pq, visited, target_id, rows, cols) do
     case PriorityQueue.pop(pq) do
-      :empty -> nil
-
-      {{_f_score, {cost, {current, path}}}, pq_rest} ->
-        if current == target do
-          {cost, Enum.reverse(path)}
+      :empty -> false
+      {{_f_score, {g_cost, current_id}}, pq_rest} ->
+        if current_id == target_id do
+          true
         else
-          if MapSet.member?(visited, current) do
-            do_a_star(graph, pq_rest, visited, target, h_fn)
+          if MapSet.member?(visited, current_id) do
+            do_a_star(grid, pq_rest, visited, target_id, rows, cols)
           else
-            visited_new = MapSet.put(visited, current)
-            neighbors = Map.get(graph, current, [])
+            v_new = MapSet.put(visited, current_id)
+            x = rem(current_id, cols)
+            y = div(current_id, cols)
 
-            pq_new = Enum.reduce(neighbors, pq_rest, fn {neighbor, weight}, pq_acc ->
-              if MapSet.member?(visited_new, neighbor) do
-                pq_acc
+            pq_new = Enum.reduce(@directions, pq_rest, fn {dx, dy}, acc_pq ->
+              nx = x + dx
+              ny = y + dy
+
+              if nx >= 0 and nx < cols and ny >= 0 and ny < rows do
+                n_id = ny * cols + nx
+                if not MapSet.member?(v_new, n_id) do
+                  val = elem(elem(grid, ny), nx)
+
+                  if val == "1" or val == "S" do
+                    novo_g = g_cost + 1
+                    novo_h = manhattan(n_id, target_id, cols)
+                    novo_f = novo_g + novo_h
+
+                    PriorityQueue.push(acc_pq, novo_f, {novo_g, n_id})
+                  else
+                    acc_pq
+                  end
+                else
+                  acc_pq
+                end
               else
-                new_cost = cost + weight
-                f_score = new_cost + h_fn.(neighbor, target)
-
-                PriorityQueue.push(pq_acc, f_score, {new_cost, {neighbor, [neighbor | path]}})
+                acc_pq
               end
             end)
 
-            do_a_star(graph, pq_new, visited_new, target, h_fn)
+            do_a_star(grid, pq_new, v_new, target_id, rows, cols)
           end
         end
     end
+  end
+
+  # Função Auxiliar: Heurística Distância de Manhattan
+  defp manhattan(id_atual, id_alvo, cols) do
+    x1 = rem(id_atual, cols)
+    y1 = div(id_atual, cols)
+    x2 = rem(id_alvo, cols)
+    y2 = div(id_alvo, cols)
+
+    abs(x1 - x2) + abs(y1 - y2)
   end
 end
