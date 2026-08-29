@@ -1,6 +1,8 @@
 # BuscasElixir
 
-**TODO: Add description**
+mix local.hex --force # instala gerenciador de pacotes
+mix deps.get  # baixa o benchee
+mix run benchmark.exs mazes/ferramenta/mapa_caverna_128x128_invalido_20260711_113617.txt
 
 ## Installation
 
